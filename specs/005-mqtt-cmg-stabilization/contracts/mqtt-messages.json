@@ -1,0 +1,229 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "MQTT Message Contracts for Tremo Smart Glove",
+  "description": "JSON schemas for MQTT messages between ESP32 device and backend",
+  "definitions": {
+    "SensorMessage": {
+      "type": "object",
+      "description": "Sensor data published to tremo/sensors topic at 100Hz",
+      "properties": {
+        "ts": {
+          "type": "integer",
+          "description": "Timestamp in milliseconds since device boot",
+          "minimum": 0
+        },
+        "id": {
+          "type": "string",
+          "description": "Device identifier",
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "a": {
+          "type": "array",
+          "description": "Accelerometer readings [x, y, z] in g (gravity units)",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "g": {
+          "type": "array",
+          "description": "Gyroscope readings [x, y, z] in degrees/second",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "m": {
+          "type": "array",
+          "description": "Magnetometer readings [x, y, z] in microtesla",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "f": {
+          "type": "array",
+          "description": "Flex sensor readings [thumb, index, middle, ring, pinky] as percentage 0-100",
+          "items": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "minItems": 5,
+          "maxItems": 5
+        },
+        "o": {
+          "type": "array",
+          "description": "Orientation [roll, pitch, yaw] in degrees",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": ["ts", "id", "a", "g", "m", "f", "o"],
+      "additionalProperties": false
+    },
+    "CommandMessage": {
+      "type": "object",
+      "description": "Command received on tremo/commands topic",
+      "properties": {
+        "cmd": {
+          "type": "string",
+          "description": "Command type",
+          "enum": ["ota", "calibrate", "mode"]
+        },
+        "params": {
+          "type": "object",
+          "description": "Command-specific parameters"
+        }
+      },
+      "required": ["cmd"],
+      "allOf": [
+        {
+          "if": { "properties": { "cmd": { "const": "ota" } } },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "URL of firmware binary"
+                  }
+                },
+                "required": ["url"]
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "cmd": { "const": "calibrate" } } },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": ["gyro", "mag", "flex"],
+                    "description": "Calibration type to perform"
+                  }
+                },
+                "required": ["type"]
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "cmd": { "const": "mode" } } },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": ["normal", "standby", "diagnostic"],
+                    "description": "Operating mode to set"
+                  }
+                },
+                "required": ["mode"]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "StatusMessage": {
+      "type": "object",
+      "description": "Status message published to tremo/status/{device_id}",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Device identifier"
+        },
+        "fw": {
+          "type": "string",
+          "description": "Firmware version",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$"
+        },
+        "up": {
+          "type": "integer",
+          "description": "Uptime in seconds",
+          "minimum": 0
+        },
+        "buf": {
+          "type": "integer",
+          "description": "Number of messages in offline buffer",
+          "minimum": 0,
+          "maximum": 500
+        },
+        "rssi": {
+          "type": "integer",
+          "description": "WiFi signal strength in dBm",
+          "minimum": -100,
+          "maximum": 0
+        },
+        "mode": {
+          "type": "string",
+          "description": "Current operating mode",
+          "enum": ["normal", "standby", "diagnostic", "calibrating"]
+        },
+        "motor": {
+          "type": "object",
+          "description": "CMG motor status",
+          "properties": {
+            "on": { "type": "boolean", "description": "Motor enabled" },
+            "spd": { "type": "integer", "description": "Current speed (pulse width µs)", "minimum": 1000, "maximum": 2000 }
+          }
+        },
+        "gimbal": {
+          "type": "object",
+          "description": "Gimbal servo status",
+          "properties": {
+            "p": { "type": "number", "description": "Pitch angle in degrees" },
+            "y": { "type": "number", "description": "Yaw angle in degrees" }
+          }
+        }
+      },
+      "required": ["id", "fw", "up", "mode"],
+      "additionalProperties": false
+    },
+    "HeartbeatAck": {
+      "type": "object",
+      "description": "Heartbeat acknowledgment received on tremo/status",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "Target device ID or '*' for all"
+        },
+        "ts": {
+          "type": "integer",
+          "description": "Server timestamp"
+        }
+      },
+      "required": ["target", "ts"]
+    }
+  },
+  "topics": {
+    "tremo/sensors": {
+      "direction": "device_to_broker",
+      "qos": 1,
+      "frequency": "100Hz",
+      "schema": { "$ref": "#/definitions/SensorMessage" }
+    },
+    "tremo/commands": {
+      "direction": "broker_to_device",
+      "qos": 1,
+      "frequency": "on_demand",
+      "schema": { "$ref": "#/definitions/CommandMessage" }
+    },
+    "tremo/status/{device_id}": {
+      "direction": "device_to_broker",
+      "qos": 0,
+      "frequency": "every_10_seconds",
+      "schema": { "$ref": "#/definitions/StatusMessage" }
+    },
+    "tremo/status": {
+      "direction": "broker_to_device",
+      "qos": 0,
+      "frequency": "on_demand",
+      "schema": { "$ref": "#/definitions/HeartbeatAck" }
+    }
+  }
+}
